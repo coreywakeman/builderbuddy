@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@config "../tailwind.config.ts";
+
+@layer base {
+  * {
+    @apply border-gray-200;
+  }
+
+  body {
+    @apply bg-buddy-dark text-white antialiased;
+    font-family: "Inter", system-ui, sans-serif;
+    margin: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
