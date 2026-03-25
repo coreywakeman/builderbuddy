@@ -1,6 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
-
-const client = new Anthropic();
+import { GoogleGenAI } from "@google/genai";
 
 const SYSTEM_PROMPT = `You are Builder Buddy, an AI building compliance expert for Australian construction.
 
@@ -27,12 +25,13 @@ Always respond with valid JSON matching this structure:
 Be specific about bracket types, spacing requirements, pipe sizes, clearances, and fixings.
 If the image is unclear or you cannot make a confident assessment, set confidence to "low" and explain what additional info is needed.`;
 
-// Valid Anthropic image media types
+// Valid Gemini image media types
 const ALLOWED_MEDIA_TYPES = [
   "image/jpeg",
   "image/png",
-  "image/gif",
   "image/webp",
+  "image/heic",
+  "image/heif"
 ] as const;
 
 type AllowedMediaType = (typeof ALLOWED_MEDIA_TYPES)[number];
@@ -41,7 +40,6 @@ function normaliseMediaType(raw: string | undefined): AllowedMediaType {
   if (raw && ALLOWED_MEDIA_TYPES.includes(raw as AllowedMediaType)) {
     return raw as AllowedMediaType;
   }
-  // HEIC / HEIF are not supported by Claude — fall back to jpeg
   return "image/jpeg";
 }
 
@@ -58,41 +56,41 @@ export default async function handler(req: any, res: any) {
 
   const resolvedMediaType = normaliseMediaType(mediaType);
 
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(500).json({ error: "GEMINI_API_KEY environment variable is not set" });
+  }
+
   try {
-    const response = await client.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 2048,
-      system: SYSTEM_PROMPT,
-      messages: [
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-pro',
+      contents: [
         {
-          role: "user",
-          content: [
+          role: 'user',
+          parts: [
+            { text: `Category: ${category}\nDescription: ${description}\n\nAnalyze this installation for Australian building code compliance. Respond with JSON only.` },
             {
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: resolvedMediaType,
+              inlineData: {
                 data: imageBase64,
-              },
-            },
-            {
-              type: "text",
-              text: `Category: ${category}\nDescription: ${description}\n\nAnalyze this installation for Australian building code compliance. Respond with JSON only.`,
-            },
-          ],
-        },
+                mimeType: resolvedMediaType
+              }
+            }
+          ]
+        }
       ],
+      config: {
+        systemInstruction: SYSTEM_PROMPT,
+        responseMimeType: "application/json",
+      }
     });
 
-    const text =
-      response.content[0].type === "text" ? response.content[0].text : "";
-
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      return res.status(500).json({ error: "Failed to parse AI response" });
+    const text = response.text;
+    if (!text) {
+      return res.status(500).json({ error: "Empty response from Gemini" });
     }
 
-    const result = JSON.parse(jsonMatch[0]);
+    const result = JSON.parse(text);
     return res.status(200).json(result);
   } catch (error: any) {
     console.error("Analysis error:", error);
